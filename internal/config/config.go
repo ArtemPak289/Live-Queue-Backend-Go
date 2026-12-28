@@ -20,7 +20,7 @@ func Load() Config {
 		Port:                       getEnv("PORT", "8080"),
 		DatabaseURL:                getEnv("DATABASE_URL", "postgres://queue:queue@localhost:5432/queue?sslmode=disable"),
 		RedisURL:                   getEnv("REDIS_URL", "redis://localhost:6379/0"),
-		JWTSecret:                  getEnv("JWT_SECRET", "dev-secret"),
+		JWTSecret:                  os.Getenv("JWT_SECRET"),
 		NoShowMinutes:              getEnvInt("NO_SHOW_MINUTES", 15),
 		CallTimeoutIntervalSeconds: getEnvInt("CALL_TIMEOUT_CHECK_INTERVAL_SECONDS", 60),
 	}
@@ -51,7 +51,7 @@ func getEnvInt(key string, def int) int {
 		return def
 	}
 	parsed, err := strconv.Atoi(val)
-	if err != nil {
+	if err != nil || parsed <= 0 {
 		return def
 	}
 	return parsed

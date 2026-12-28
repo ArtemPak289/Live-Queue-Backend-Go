@@ -22,6 +22,14 @@ type Handler struct {
 func (h *Handler) RegisterRoutes(r *gin.Engine, auth gin.HandlerFunc, requireMaster gin.HandlerFunc, requireAdmin gin.HandlerFunc) {
 	r.GET("/health", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 
+	r.GET("/branches", func(c *gin.Context) {
+		rows, err := h.Service.Branches(c.Request.Context())
+		if err != nil {
+			c.JSON(500, gin.H{"error": "failed to load branches"})
+			return
+		}
+		c.JSON(200, rows)
+	})
 	r.GET("/branches/:id/masters", h.getBranchMasters)
 	r.POST("/queue/join", h.joinQueue)
 	r.GET("/queue/status/:id", h.getQueueStatus)
@@ -91,6 +99,10 @@ func (h *Handler) joinQueue(c *gin.Context) {
 		case service.ErrInvalidState:
 			status = http.StatusConflict
 		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
+		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
@@ -110,10 +122,14 @@ func (h *Handler) getQueueStatus(c *gin.Context) {
 		if err == service.ErrNotFound {
 			status = http.StatusNotFound
 		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
+		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, entry)
+	c.JSON(http.StatusOK, gin.H{"id": entry.ID, "branch_id": entry.BranchID, "master_id": entry.MasterID, "status": entry.Status, "position": entry.Position, "estimated_wait_time_min": entry.EstimatedWaitTimeMin, "service_duration_min": entry.ServiceDurationMin, "called_at": entry.CalledAt})
 }
 
 func (h *Handler) getMasterQueue(c *gin.Context) {
@@ -141,6 +157,10 @@ func (h *Handler) callClient(c *gin.Context) {
 		} else if err == service.ErrNotFound {
 			status = http.StatusNotFound
 		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
+		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
@@ -165,6 +185,10 @@ func (h *Handler) startService(c *gin.Context) {
 		if err == service.ErrInvalidState {
 			status = http.StatusConflict
 		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
+		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
@@ -186,6 +210,10 @@ func (h *Handler) rejectClient(c *gin.Context) {
 			status = http.StatusConflict
 		} else if err == service.ErrNotFound {
 			status = http.StatusNotFound
+		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -214,6 +242,10 @@ func (h *Handler) completeService(c *gin.Context) {
 		status := http.StatusInternalServerError
 		if err == service.ErrInvalidState || err == service.ErrValidation {
 			status = http.StatusConflict
+		}
+		if status == 500 {
+			c.JSON(500, gin.H{"error": "Queue operation failed"})
+			return
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -277,9 +309,9 @@ func (h *Handler) emitClientCalled(ctx context.Context, branchID int64, entry mo
 		BranchID: branchID,
 		Payload: gin.H{
 			"queue_entry_id": entry.ID,
-			"client_name":    entry.ClientName,
-			"master_name":    master.Name,
-			"position":       entry.Position,
+
+			"master_name": master.Name,
+			"position":    entry.Position,
 		},
 	}
 	if h.Hub != nil {

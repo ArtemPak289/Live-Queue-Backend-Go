@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Nextup • Live queue</title>
+    <link rel="stylesheet" href="/assets/web/style.css" />
+    <script defer src="/assets/web/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="10" fill="#382ce0" />
+          <path
+            d="M8 21l7-11v12l9-12"
+            stroke="#ceff61"
+            stroke-width="4"
+            stroke-linejoin="round"
+            fill="none"
+          /></svg
+        >nextup</strong
+      >
+      <nav>
+        <button aria-pressed="true" data-tab="visit">Visit</button
+        ><button data-tab="staff">Staff desk</button>
+      </nav>
+    </header>
+    <main>
+      <p id="error" role="alert"></p>
+      <section id="visit">
+        <div class="row">
+          <h1>Your visit<span>.</span></h1>
+          <label>Location<select id="branch"></select></label>
+        </div>
+        <div class="columns">
+          <div>
+            <h2>Select a specialist</h2>
+            <p id="address"></p>
+            <div id="people">Loading availability…</div>
+            <form id="join">
+              <h2>Visit details</h2>
+              <div class="fields">
+                <label
+                  >Full name<input
+                    name="client_name"
+                    autocomplete="name"
+                    required
+                    maxlength="80"
+                    placeholder="Alex Green"
+                /></label>
+                <label
+                  >Phone<input
+                    type="tel"
+                    name="client_phone"
+                    required
+                    maxlength="40"
+                    autocomplete="tel"
+                    placeholder="+1 234 567 890"
+                /></label>
+              </div>
+              <label
+                >Service length<select
+                  name="service_duration_min"
+                  id="duration"
+                >
+                  <option value="15">15 minutes</option>
+                  <option value="30" selected>30 minutes</option>
+                  <option value="45">45 minutes</option>
+                  <option value="60">60 minutes</option>
+                </select></label
+              >
+              <button class="primary" id="submit" disabled>Join queue →</button>
+            </form>
+          </div>
+          <aside>
+            <article aria-live="polite">
+              <div class="row">
+                <b id="kind">VISIT PREVIEW</b
+                ><small id="signal">Connecting</small>
+              </div>
+              <div id="time">—</div>
+              <div id="caption">Estimated wait</div>
+              <svg viewBox="0 0 300 82" width="100%" aria-hidden="true">
+                <g fill="none" stroke="#baff55" stroke-width="2" id="waves"></g>
+              </svg>
+              <div class="tear"></div>
+              <div class="row">Specialist <strong id="who">—</strong></div>
+              <div class="row">
+                Duration <strong id="length">30 min</strong>
+              </div>
+              <div id="barcode"></div>
+            </article>
+            <button hidden id="forget">Close ticket view</button>
+            <form id="track">
+              <label
+                >Already in line?<input
+                  type="number"
+                  min="1"
+                  required
+                  placeholder="Ticket number"
+                  id="number" /></label
+              ><button>Track →</button>
+            </form>
+          </aside>
+        </div>
+      </section>
+      <section id="staff" hidden>
+        <h1>Staff desk<span>.</span></h1>
+        <form id="login">
+          <label
+            >Workspace<select id="role">
+              <option value="master">Specialist</option>
+              <option value="admin">Admin</option>
+            </select></label
+          ><label
+            >Access token<input type="password" id="token" required /></label
+          ><button class="primary">Open desk →</button>
+        </form>
+        <div id="desk" hidden>
+          <button id="out">Sign out</button>
+          <h2 id="title"></h2>
+          <div id="list"></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
