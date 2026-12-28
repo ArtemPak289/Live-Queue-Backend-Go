@@ -4,6 +4,7 @@ const node = (tag, text) => {
   n.textContent = text;
   return n;
 };
+let joining = false;
 let selected,
   ticket = Number(sessionStorage.ticket) || 0,
   socket,
@@ -54,7 +55,7 @@ function connect(branch) {
     if (ws === socket) $("signal").textContent = "● Live";
   };
   ws.onmessage = () => {
-    if (ws === socket && visitor) refresh().catch(report);
+    if (ws === socket && visitor && !joining) refresh().catch(report);
   };
   ws.onclose = () => {
     if (socket === ws) {
@@ -167,6 +168,10 @@ $("track").onsubmit = (e) => {
 };
 $("join").onsubmit = async (e) => {
   e.preventDefault();
+  if (joining || ticket) return;
+  joining = true;
+  ++version;
+  $("branch").disabled = true;
   report({});
   $("submit").disabled = true;
   try {
@@ -185,6 +190,9 @@ $("join").onsubmit = async (e) => {
   } catch (e) {
     report(e);
     $("submit").disabled = false;
+    $("branch").disabled = !!ticket;
+  } finally {
+    joining = false;
   }
 };
 document.querySelectorAll("nav button").forEach(
@@ -197,6 +205,7 @@ document.querySelectorAll("nav button").forEach(
       for (const btn of b.parentNode.children)
         btn.setAttribute("aria-pressed", b === btn);
       if (!visitor && auth) loadDesk().catch(report);
+      if (visitor) refresh().catch(report);
     }),
 );
 async function loadDesk() {
@@ -317,7 +326,7 @@ api("/branches")
   });
 setInterval(() => {
   if (document.hidden) return;
-  if (visitor && branches.length) refresh().catch(report);
+  if (visitor && !joining && branches.length) refresh().catch(report);
   else if (
     !visitor &&
     auth &&

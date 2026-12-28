@@ -93,7 +93,7 @@ Connect to:
 
 Events:
 - `queue_updated` — payload: `{ "queue": [...] }`
-- `client_called` — payload: `{ "queue_entry_id":1, "client_name":"Alex", "master_name":"Ivan", "position":2 }`
+- `client_called` — payload: `{ "queue_entry_id":1, "master_name":"Ivan", "position":2 }`
 
 ## Business Rules
 - Estimated wait time = sum of service durations ahead in queue.
