@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -35,9 +37,6 @@ type QueueEntryView struct {
 	BranchID             int64      `db:"branch_id" json:"branch_id"`
 	MasterID             int64      `db:"master_id" json:"master_id"`
 	MasterName           string     `db:"master_name" json:"master_name"`
-	ClientID             int64      `db:"client_id" json:"client_id"`
-	ClientName           string     `db:"client_name" json:"client_name"`
-	ClientPhone          string     `db:"client_phone" json:"client_phone"`
 	Status               string     `db:"status" json:"status"`
 	Position             int        `db:"position" json:"position"`
 	ServiceDurationMin   int        `db:"service_duration_min" json:"service_duration_min"`
@@ -67,21 +66,20 @@ type DailyStatsRow struct {
 }
 
 func (s *QueueService) JoinQueue(ctx context.Context, req JoinQueueRequest) (JoinQueueResponse, error) {
-	if req.BranchID == 0 || req.MasterID == 0 || req.ClientName == "" || req.ClientPhone == "" || req.ServiceDurationMin <= 0 {
+	req.ClientName = strings.TrimSpace(req.ClientName)
+	req.ClientPhone = strings.TrimSpace(req.ClientPhone)
+	if len(req.ClientName) > 160 || len(req.ClientPhone) > 40 || req.ServiceDurationMin > 1440 || req.BranchID <= 0 || req.MasterID <= 0 || req.ClientName == "" || req.ClientPhone == "" || req.ServiceDurationMin <= 0 {
 		return JoinQueueResponse{}, ErrValidation
 	}
 
 	var resp JoinQueueResponse
-	err := withSerializableTx(ctx, s.DB, func(tx *sqlx.Tx) error {
+	err := withTx(ctx, s.DB, sql.LevelReadCommitted, func(tx *sqlx.Tx) error {
 		var masterBranchID int64
 		var masterStatus string
-		if err := tx.GetContext(ctx, &masterBranchID, "SELECT branch_id FROM masters WHERE id=$1", req.MasterID); err != nil {
+		if err := tx.QueryRowxContext(ctx, "SELECT branch_id,status FROM masters WHERE id=$1 FOR UPDATE", req.MasterID).Scan(&masterBranchID, &masterStatus); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
-			return err
-		}
-		if err := tx.GetContext(ctx, &masterStatus, "SELECT status FROM masters WHERE id=$1", req.MasterID); err != nil {
 			return err
 		}
 		if masterBranchID != req.BranchID {
@@ -103,7 +101,7 @@ func (s *QueueService) JoinQueue(ctx context.Context, req JoinQueueRequest) (Joi
 		var maxPos sql.NullInt64
 		var totalWait sql.NullInt64
 		err = tx.QueryRowxContext(ctx,
-			"SELECT COALESCE(MAX(position),0) AS max_pos, COALESCE(SUM(service_duration_min),0) AS total_wait FROM queue_entries WHERE master_id=$1 AND status IN ('waiting','called','in_progress') FOR UPDATE",
+			"SELECT COALESCE(MAX(position),0) AS max_pos, COALESCE(SUM(service_duration_min),0) AS total_wait FROM queue_entries WHERE master_id=$1 AND status IN ('waiting','called','in_progress')",
 			req.MasterID,
 		).Scan(&maxPos, &totalWait)
 		if err != nil {
@@ -170,9 +168,6 @@ SELECT
   qe.branch_id,
   qe.master_id,
   m.name AS master_name,
-  qe.client_id,
-  c.name AS client_name,
-  c.phone AS client_phone,
   qe.status,
   qe.position,
   qe.service_duration_min,
@@ -180,7 +175,6 @@ SELECT
     AS estimated_wait_time_min,
   qe.called_at
 FROM queue_entries qe
-JOIN clients c ON c.id = qe.client_id
 JOIN masters m ON m.id = qe.master_id
 WHERE qe.branch_id = $1 AND qe.status IN ('waiting','called','in_progress')
 ORDER BY qe.master_id, qe.position`
@@ -213,10 +207,11 @@ ORDER BY m.id`
 func (s *QueueService) GetQueueStatus(ctx context.Context, entryID int64) (models.QueueEntryWithClient, error) {
 	var entry models.QueueEntryWithClient
 	query := `
-SELECT qe.*, c.name AS client_name, c.phone AS client_phone
-FROM queue_entries qe
-JOIN clients c ON c.id = qe.client_id
-WHERE qe.id = $1`
+SELECT qe.id,qe.branch_id,qe.master_id,qe.status,qe.position,qe.called_at,qe.service_duration_min,
+COALESCE((SELECT SUM(prev.service_duration_min) FROM queue_entries prev
+WHERE qe.status='waiting' AND prev.master_id=qe.master_id AND prev.position<qe.position
+AND prev.status IN ('waiting','called','in_progress')),0) AS estimated_wait_time_min
+FROM queue_entries qe WHERE qe.id=$1`
 	if err := s.DB.GetContext(ctx, &entry, query, entryID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.QueueEntryWithClient{}, ErrNotFound
@@ -279,7 +274,7 @@ func (s *QueueService) StartService(ctx context.Context, masterID, entryID int64
 func (s *QueueService) RejectClient(ctx context.Context, masterID, entryID int64) (string, int64, error) {
 	var action string
 	var branchID int64
-	err := withSerializableTx(ctx, s.DB, func(tx *sqlx.Tx) error {
+	err := withTx(ctx, s.DB, sql.LevelSerializable, func(tx *sqlx.Tx) error {
 		var entry models.QueueEntry
 		if err := tx.GetContext(ctx, &entry, "SELECT * FROM queue_entries WHERE id=$1 AND master_id=$2 FOR UPDATE", entryID, masterID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -319,16 +314,14 @@ func (s *QueueService) RejectClient(ctx context.Context, masterID, entryID int64
 			return err
 		}
 
-		if _, err := tx.ExecContext(ctx, `
-UPDATE queue_entries
-SET position = CASE
-    WHEN id = $1 THEN $2
-    WHEN id = $3 THEN $4
-  END,
-  status = CASE WHEN id = $1 THEN 'waiting' ELSE status END,
-  swapped_count = CASE WHEN id = $1 THEN swapped_count + 1 ELSE swapped_count END,
-  updated_at = now()
-WHERE id IN ($1, $3)`, entryID, nextPos, nextID, entry.Position); err != nil {
+		// Free this slot first. PostgreSQL checks partial unique indexes row by row.
+		if _, err := tx.ExecContext(ctx, "UPDATE queue_entries SET position=0 WHERE id=$1", entryID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE queue_entries SET position=$2,updated_at=now() WHERE id=$1", nextID, entry.Position); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE queue_entries SET position=$2,status='waiting',called_at=NULL,swapped_count=swapped_count+1,updated_at=now() WHERE id=$1", entryID, nextPos); err != nil {
 			return err
 		}
 		action = "swapped"
@@ -344,11 +337,12 @@ WHERE id IN ($1, $3)`, entryID, nextPos, nextID, entry.Position); err != nil {
 }
 
 func (s *QueueService) CompleteService(ctx context.Context, masterID, entryID int64, amount float64, method string) (int64, error) {
-	if amount <= 0 || method == "" {
+	method = strings.TrimSpace(method)
+	if amount < 0.01 || amount > 99999999.99 || method == "" || len(method) > 60 {
 		return 0, ErrValidation
 	}
 	var branchID int64
-	err := withSerializableTx(ctx, s.DB, func(tx *sqlx.Tx) error {
+	err := withTx(ctx, s.DB, sql.LevelSerializable, func(tx *sqlx.Tx) error {
 		var entry models.QueueEntry
 		if err := tx.GetContext(ctx, &entry, "SELECT * FROM queue_entries WHERE id=$1 AND master_id=$2 FOR UPDATE", entryID, masterID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -373,12 +367,14 @@ func (s *QueueService) CompleteService(ctx context.Context, masterID, entryID in
 			return err
 		}
 
-		return nil
+		meta, err := json.Marshal(map[string]any{"entry_id": entryID, "amount": amount, "method": method})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO master_actions (master_id,queue_entry_id,action_type,metadata) VALUES ($1,$2,'complete',$3)", masterID, entryID, string(meta))
+		return err
 	})
 	if err != nil {
-		return 0, err
-	}
-	if err := s.logMasterAction(ctx, masterID, &entryID, "complete", fmt.Sprintf(`{"entry_id":%d,"amount":%.2f,"method":"%s"}`, entryID, amount, method)); err != nil {
 		return 0, err
 	}
 	return branchID, nil
@@ -451,10 +447,10 @@ func (s *QueueService) logMasterAction(ctx context.Context, masterID int64, entr
 	return err
 }
 
-func withSerializableTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error {
+func withTx(ctx context.Context, db *sqlx.DB, level sql.IsolationLevel, fn func(*sqlx.Tx) error) error {
 	var lastErr error
 	for i := 0; i < 3; i++ {
-		tx, err := db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+		tx, err := db.BeginTxx(ctx, &sql.TxOptions{Isolation: level})
 		if err != nil {
 			return err
 		}
@@ -490,4 +486,10 @@ func isRetryable(err error) bool {
 		}
 	}
 	return false
+}
+
+func (s *QueueService) Branches(ctx context.Context) ([]models.Branch, error) {
+	rows := []models.Branch{}
+	err := s.DB.SelectContext(ctx, &rows, "SELECT * FROM branches ORDER BY name,id")
+	return rows, err
 }

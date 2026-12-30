@@ -3,7 +3,7 @@
 Backend системы «Живая Очередь» на Go + Gin + Gorilla WebSocket, PostgreSQL, Redis, Docker.
 
 ## Стек
-- Go 1.22
+- Go 1.24.5+
 - Gin (HTTP API)
 - Gorilla WebSocket (real-time)
 - PostgreSQL (БД)
@@ -22,7 +22,8 @@ Backend системы «Живая Очередь» на Go + Gin + Gorilla Web
 ## Быстрый старт (Docker)
 1. Запуск сервисов:
    ```bash
-   docker compose up --build
+   export JWT_SECRET=$(openssl rand -hex 32)
+   docker compose up -d --build
    ```
 2. Применить миграцию:
    ```bash
@@ -91,7 +92,7 @@ go run ./cmd/token -role=admin
 
 События:
 - `queue_updated` — payload: `{ "queue": [...] }`
-- `client_called` — payload: `{ "queue_entry_id":1, "client_name":"Alex", "master_name":"Ivan", "position":2 }`
+- `client_called` — payload: `{ "queue_entry_id":1, "master_name":"Ivan", "position":2 }`
 
 ## Бизнес-правила
 - Ожидание = сумма длительностей людей впереди в очереди.

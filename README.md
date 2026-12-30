@@ -3,7 +3,7 @@
 Backend for the «Живая Очередь» system using Go + Gin + Gorilla WebSocket, PostgreSQL, Redis, Docker.
 
 ## Stack
-- Go 1.22
+- Go 1.24.5+
 - Gin (HTTP API)
 - Gorilla WebSocket (real-time)
 - PostgreSQL (DB)
@@ -22,7 +22,8 @@ Backend for the «Живая Очередь» system using Go + Gin + Gorilla We
 ## Quickstart (Docker)
 1. Start services:
    ```bash
-   docker compose up --build
+   export JWT_SECRET=$(openssl rand -hex 32)
+   docker compose up -d --build
    ```
 2. Apply migration:
    ```bash
@@ -38,7 +39,7 @@ Backend for the «Живая Очередь» system using Go + Gin + Gorilla We
      (1, 'Olga', 'active');
    SQL
    ```
-4. Server is at `localhost:8080`.
+4. Open http://localhost:8080 for the visitor ticket and staff desk. Keep the same JWT_SECRET in the token helper shell.
 
 ## Local Development
 1. Set env vars (see `env.example`).
@@ -64,6 +65,7 @@ Provide token via `Authorization: Bearer <token>`.
 
 ## API
 ### Public
+- `GET /branches`
 - `GET /branches/{id}/masters`
 - `POST /queue/join`
   ```json
@@ -91,7 +93,7 @@ Connect to:
 
 Events:
 - `queue_updated` — payload: `{ "queue": [...] }`
-- `client_called` — payload: `{ "queue_entry_id":1, "client_name":"Alex", "master_name":"Ivan", "position":2 }`
+- `client_called` — payload: `{ "queue_entry_id":1, "master_name":"Ivan", "position":2 }`
 
 ## Business Rules
 - Estimated wait time = sum of service durations ahead in queue.
@@ -110,3 +112,19 @@ See `env.example`:
 - `JWT_SECRET`
 - `NO_SHOW_MINUTES`
 - `CALL_TIMEOUT_CHECK_INTERVAL_SECONDS`
+
+## Browser workflow
+
+The server embeds the UI in `cmd/server/web`. Choose a branch and specialist,
+join the queue and keep the ticket number. The ticket follows branch
+WebSocket updates with a 15-second fallback refresh. Closing the ticket view
+does not cancel a booking. The ticket number is stored in session storage.
+
+Use a master JWT in **Staff desk** to call, start, skip or complete a visit.
+An admin JWT opens daily totals and retention. Tokens stay in page memory.
+Public status and branch events omit names and phone numbers. Ticket status
+is public by number. Serve over HTTPS outside localhost.
+
+Run `go test -race ./...`. Set `QUEUE_TEST_URL` to a separate migrated
+PostgreSQL test database to run the concurrent join, swap and completion
+test. It inserts sample clients. Apply the initial migration only once.

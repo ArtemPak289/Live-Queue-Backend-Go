@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"log"
 	"net/http"
 	"os"
@@ -19,6 +20,9 @@ import (
 	"turgunov-queue/internal/worker"
 	"turgunov-queue/internal/ws"
 )
+
+//go:embed web/*
+var files embed.FS
 
 func main() {
 	cfg := config.MustLoad()
@@ -47,6 +51,11 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery())
 
+	router.GET("/", func(c *gin.Context) {
+		page, _ := files.ReadFile("web/index.html")
+		c.Data(200, "text/html; charset=utf-8", page)
+	})
+	router.StaticFS("/assets", http.FS(files))
 	auth := middleware.AuthMiddleware(cfg.JWTSecret)
 	requireMaster := middleware.RequireRole("master")
 	requireAdmin := middleware.RequireRole("admin")

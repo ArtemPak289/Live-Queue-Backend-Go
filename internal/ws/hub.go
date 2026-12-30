@@ -74,7 +74,7 @@ func (h *Hub) broadcastEvent(event Event) {
 		log.Printf("ws marshal error: %v", err)
 		return
 	}
-	h.mu.RLock()
+	h.mu.Lock()
 	room := h.rooms[event.BranchID]
 	for client := range room {
 		select {
@@ -84,7 +84,10 @@ func (h *Hub) broadcastEvent(event Event) {
 			delete(room, client)
 		}
 	}
-	h.mu.RUnlock()
+	if len(room) == 0 {
+		delete(h.rooms, event.BranchID)
+	}
+	h.mu.Unlock()
 }
 
 func (h *Hub) Broadcast(event Event) {
@@ -95,9 +98,6 @@ func (h *Hub) Broadcast(event Event) {
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
 }
 
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request, branchID int64) {
